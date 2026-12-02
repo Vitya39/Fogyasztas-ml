@@ -189,3 +189,27 @@ def load_raw_exports(
     combined.update(load_power_xls(base_dir / power_filename, loader=loader))
     combined.update(load_energy_usage_xls(base_dir / energy_filename, loader=loader))
     return combined
+
+def reload_all_exports(
+    db: EnergyDatabase,
+    raw_dir: str | Path = Path("data/raw"),
+) -> dict[str, int]:
+    """Újraolvassa a raw_dir mappában található .xls fájlokat,
+    upserteli őket az adatbázisba, és visszaadja táblánként a rekordok számát.""" 
+    base_dir = Path(raw_dir)
+    power_path = base_dir / power_filename
+    energy_path = base_dir / energy_filename
+
+    if not (power_path.exists() or energy_path.exists()):
+        raise FileNotFoundError(
+            f"Nem található `.xls` fájl a '{base_dir}' mappában."
+        )
+
+    loader = ExcelLoader()
+    sheets: dict[str, LoadedSheet] = {}
+    if power_path.exists():
+        sheets.update(load_power_xls(power_path, loader=loader))
+    if energy_path.exists():
+        sheets.update(load_energy_usage_xls(energy_path, loader=loader))
+
+    return db.upsert_loaded_sheets(sheets)
