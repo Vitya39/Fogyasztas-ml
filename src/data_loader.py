@@ -191,25 +191,35 @@ def load_raw_exports(
     return combined
 
 def reload_all_exports(
-    db: EnergyDatabase,
+    db: Any,
     raw_dir: str | Path = Path("data/raw"),
+    power_filename: str = "Power.xls",
+    energy_filename: str = "Energy Usage.xls",
 ) -> dict[str, int]:
-    """Újraolvassa a raw_dir mappában található .xls fájlokat,
-    upserteli őket az adatbázisba, és visszaadja táblánként a rekordok számát.""" 
+    """Újraolvassa a raw_dir mappában (és YYYY-MM-DD almappáiban) található
+    .xls fájlokat, upserteli őket az adatbázisba, és visszaadja táblánként
+    a feldolgozott rekordok számát."""
     base_dir = Path(raw_dir)
-    power_path = base_dir / power_filename
-    energy_path = base_dir / energy_filename
+    if not base_dir.exists():
+        return {}
 
-    if not (power_path.exists() or energy_path.exists()):
-        raise FileNotFoundError(
-            f"Nem található `.xls` fájl a '{base_dir}' mappában."
-        )
+    power_files = sorted(base_dir.rglob(power_filename))
+    energy_files = sorted(base_dir.rglob(energy_filename))
+
+    if not power_files and not energy_files:
+        return {}
 
     loader = ExcelLoader()
-    sheets: dict[str, LoadedSheet] = {}
-    if power_path.exists():
-        sheets.update(load_power_xls(power_path, loader=loader))
-    if energy_path.exists():
-        sheets.update(load_energy_usage_xls(energy_path, loader=loader))
+    totals: dict[str, int] = {}
 
-    return db.upsert_loaded_sheets(sheets)
+    for p_path in power_files:
+        sheets = load_power_xls(p_path, loader=loader)
+        for table_name, count in db.upsert_loaded_sheets(sheets).items():
+            totals[table_name] = totals.get(table_name, 0) + count
+
+    for e_path in energy_files:
+        sheets = load_energy_usage_xls(e_path, loader=loader)
+        for table_name, count in db.upsert_loaded_sheets(sheets).items():
+            totals[table_name] = totals.get(table_name, 0) + count
+
+    return totals

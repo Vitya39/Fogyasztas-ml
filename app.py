@@ -9,10 +9,10 @@ import pandas as pd
 import streamlit as st
 
 from src.data_loader import (
+    ExcelLoader,
     load_energy_usage_xls,
     load_power_xls,
     load_raw_exports,
-    reload_all_exports,
 )
 from src.database import TABLE_SPECS, EnergyDatabase
 from src.ml_models import (
@@ -33,6 +33,8 @@ from src.visualizer import (
 
 DB_PATH = Path("data/energy.db")
 RAW_DIR = Path("data/raw")
+POWER_FILENAME = "Power.xls"
+ENERGY_FILENAME = "Energy Usage.xls"
 
 TABLE_LABELS_HU: dict[str, str] = {
     "power_5min": "Teljesítmény - 5 perces (W)",
@@ -50,8 +52,8 @@ def init_database_if_empty(db: EnergyDatabase) -> str | None:
     if not is_empty:
         return None
 
-    power_file = RAW_DIR / "Power.xls"
-    energy_file = RAW_DIR / "Energy Usage.xls"
+    power_file = RAW_DIR / POWER_FILENAME
+    energy_file = RAW_DIR / ENERGY_FILENAME
     if not (power_file.exists() and energy_file.exists()):
         return None
 
@@ -75,18 +77,51 @@ def handle_uploaded_files(
     imported_counts: dict[str, int] = {}
 
     if power_upload is not None:
-        p_path = target_dir / "Power.xls"
+        p_path = target_dir / POWER_FILENAME
         p_path.write_bytes(power_upload.getvalue())
         sheets = load_power_xls(p_path)
-        imported_counts.update(db.upsert_loaded_sheets(sheets))
+        for table_name, count in db.upsert_loaded_sheets(sheets).items():
+            imported_counts[table_name] = imported_counts.get(table_name, 0) + count
 
     if energy_upload is not None:
-        e_path = target_dir / "Energy Usage.xls"
+        e_path = target_dir / ENERGY_FILENAME
         e_path.write_bytes(energy_upload.getvalue())
         sheets = load_energy_usage_xls(e_path)
-        imported_counts.update(db.upsert_loaded_sheets(sheets))
+        for table_name, count in db.upsert_loaded_sheets(sheets).items():
+            imported_counts[table_name] = imported_counts.get(table_name, 0) + count
 
     return imported_counts, target_dir
+
+
+def reload_stored_raw_exports(
+    db: EnergyDatabase,
+    raw_dir: Path = RAW_DIR,
+) -> dict[str, int]:
+    """Újraolvassa a raw_dir mappában (és YYYY-MM-DD almappáiban) lévő
+    .xls fájlokat, és frissíti az adatbázist. Hiányzó fájl esetén üres dict-et ad vissza."""
+    if not raw_dir.exists():
+        return {}
+
+    power_files = sorted(raw_dir.rglob(POWER_FILENAME))
+    energy_files = sorted(raw_dir.rglob(ENERGY_FILENAME))
+
+    if not power_files and not energy_files:
+        return {}
+
+    loader = ExcelLoader()
+    totals: dict[str, int] = {}
+
+    for p_path in power_files:
+        sheets = load_power_xls(p_path, loader=loader)
+        for table_name, count in db.upsert_loaded_sheets(sheets).items():
+            totals[table_name] = totals.get(table_name, 0) + count
+
+    for e_path in energy_files:
+        sheets = load_energy_usage_xls(e_path, loader=loader)
+        for table_name, count in db.upsert_loaded_sheets(sheets).items():
+            totals[table_name] = totals.get(table_name, 0) + count
+
+    return totals
 
 
 def load_table_df(db: EnergyDatabase, table_name: str) -> pd.DataFrame:
@@ -146,17 +181,25 @@ def main() -> None:
 
         if st.button("🔄 Adatok újratöltése (data/raw)", use_container_width=True):
             try:
-                counts = reload_all_exports(db, raw_dir=RAW_DIR)
-                details = ", ".join(f"{k}: {v}" for k, v in counts.items())
-                st.session_state["last_import_msg"] = (
-                    f"Adatbázis frissítve a data/raw/ mappából! ({details})"
-                )
+                counts = reload_stored_raw_exports(db, raw_dir=RAW_DIR)
+                if counts:
+                    details = ", ".join(f"{k}: {v}" for k, v in counts.items())
+                    st.session_state["last_import_msg"] = (
+                        f"Adatbázis frissítve a data/raw/ mappából! ({details})"
+                    )
+                else:
+                    st.session_state["last_import_info"] = (
+                        "Nem található .xls fájl a data/raw/ mappában; "
+                        "a már feltöltött adatbázis-adatok aktívak."
+                    )
                 st.rerun()
             except Exception as exc:
                 st.error(f"Hiba az újratöltés során: {exc}")
 
         if "last_import_msg" in st.session_state:
             st.success(st.session_state.pop("last_import_msg"))
+        if "last_import_info" in st.session_state:
+            st.info(st.session_state.pop("last_import_info"))
 
         st.divider()
         st.header("⚙️ Elemzési beállítások")
