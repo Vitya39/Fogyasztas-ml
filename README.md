@@ -37,23 +37,28 @@ Minden táblában az ISO 8601 formátumú `timestamp` az elsődleges kulcs (`PRI
 
 ```text
 Fogyasztas-ml/
+├── .gitignore
+├── AGENTS.md
+├── AI_USAGE.md
+├── README.md
 ├── app.py                      # Streamlit webes dashboard (belépési pont)
-├── requirements.txt            # Szükséges Python csomagok
-├── AI_USAGE.md                 # MI-eszközök használatának dokumentációja
-├── README.md                   # Projekt dokumentáció
+├── requirements.txt
 ├── data/
 │   ├── energy.db               # Lokális SQLite adatbázis (5 tábla)
 │   └── raw/<YYYY-MM-DD>/       # Nyers Power.xls és Energy Usage.xls exportok
+├── képek/                      # Exportált elemzési és ML grafikonok (.png)
 ├── src/
-│   ├── database.py             # TableSpec séma és EnergyDatabase osztály
 │   ├── data_loader.py          # ExcelLoader (.xls beolvasás, normalizálás, újratöltés)
-│   ├── preprocessing.py        # Tisztítás, interpoláció, feature engineering, költség, csúcsok
+│   ├── database.py             # TableSpec séma és EnergyDatabase osztály
 │   ├── ml_models.py            # K-Means, Isolation Forest, RF/GB idősoros előrejelzés
+│   ├── preprocessing.py        # Tisztítás, interpoláció, feature engineering, költség, csúcsok
 │   └── visualizer.py           # Streamlit-független, interaktív Plotly grafikonok
 └── tests/
-    ├── test_preprocessing.py   # Előfeldolgozási egység- és integrációs tesztek
+    ├── demo_full_pipeline.py   # Teljes pipeline end-to-end demó és HTML riport
     ├── test_ml_models.py       # ML egység- és integrációs tesztek + konzol riport
-    └── test_visualizer.py      # Vizualizációs és architektúra-tesztek
+    ├── test_preprocessing.py   # Előfeldolgozási egység- és integrációs tesztek
+    ├── test_visualizer.py      # Vizualizációs és architektúra-tesztek
+    └── visualizer_examples.py  # Korábbi Matplotlib/Seaborn előnézeti szkript
 ```
 
 ---
