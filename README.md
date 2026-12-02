@@ -107,10 +107,10 @@ A `data/energy.db` teljes adathalmazán (`36 Ft/kWh` lakossági egységárral sz
 
 - **Napi fogyasztás (`2026-09-01` – `2026-12-01`, 92 nap):** összesen **218,75 kWh** (~**7 875 Ft**), napi átlag **2,38 kWh**, napi maximum **4,24 kWh**.
 - **Havi bontás (teljes aktív hónapok):**
-  - 2026. augusztus: **78,98 kWh** (~2 843 Ft)
-  - 2026. szeptember: **76,54 kWh** (~2 755 Ft)
-  - 2026. október: **64,37 kWh** (~2 317 Ft)
-  - 2026. november: **77,84 kWh** (~2 802 Ft)
+  - 2026\. augusztus: **78,98 kWh** (~2 843 Ft)
+  - 2026\. szeptember: **76,54 kWh** (~2 755 Ft)
+  - 2026\. október: **64,37 kWh** (~2 317 Ft)
+  - 2026\. november: **77,84 kWh** (~2 802 Ft)
 - **Csúcsteljesítmény (`power_5min`):** **398 W** (`2026-11-27 14:10`), a top 5 érték 371–398 W között alakult.
 - **Napszakos mintázat (`energy_hourly`):** az átlagos órás fogyasztás **este (0,240 kWh/óra)** a legmagasabb, ezt követi az **éjszaka (0,121 kWh/óra)** és a **nappal (0,104 kWh/óra)**, míg **reggel (0,027 kWh/óra)** a legalacsonyabb — ez tipikus lakossági/asztali munkaállomás-használati profilt tükröz.
 
