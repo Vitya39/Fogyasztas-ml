@@ -52,6 +52,7 @@ CLUSTER_COLORS: dict[str, str] = {
     "átlagos": "#e9c46a",
     "magas": "#e76f51",
     "nagyon magas": "#d62828",
+    "kiugró": "#7209b7",
 }
 
 _FALLBACK_COLORS: tuple[str, ...] = (
@@ -412,14 +413,28 @@ def plot_clusters(
     ordered_clusters = (
         work[["cluster", "cluster_label"]]
         .drop_duplicates()
-        .sort_values("cluster")
+        .assign(_is_outlier=lambda d: d["cluster"] < 0)
+        .sort_values(["_is_outlier", "cluster"])
+        .drop(columns=["_is_outlier"])
         .itertuples(index=False)
     )
 
     for idx, (cluster_id, label) in enumerate(ordered_clusters):
         subset = work.loc[work["cluster"] == cluster_id]
+        is_outlier = int(cluster_id) < 0 or str(label) == "kiugró"
         color = CLUSTER_COLORS.get(
             str(label), _FALLBACK_COLORS[idx % len(_FALLBACK_COLORS)]
+        )
+        marker_style = (
+            {
+                "color": color,
+                "size": 11,
+                "symbol": "diamond",
+                "opacity": 0.95,
+                "line": {"color": "#1d3557", "width": 1},
+            }
+            if is_outlier
+            else {"color": color, "size": 9, "opacity": 0.85}
         )
         fig.add_trace(
             go.Scatter(
@@ -427,7 +442,7 @@ def plot_clusters(
                 y=subset[value_column],
                 mode="markers",
                 name=f"{label} ({len(subset)} db)",
-                marker={"color": color, "size": 9, "opacity": 0.85},
+                marker=marker_style,
             )
         )
 

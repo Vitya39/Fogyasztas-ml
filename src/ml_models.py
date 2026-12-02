@@ -56,6 +56,9 @@ CLUSTER_LABELS_BY_COUNT: dict[int, tuple[str, ...]] = {
     4: ("nagyon alacsony", "alacsony", "magas", "nagyon magas"),
 }
 
+OUTLIER_CLUSTER_ID = -1
+OUTLIER_CLUSTER_LABEL = "kiugró"
+
 MIN_ANOMALY_ROWS = 5
 MIN_FORECAST_ROWS = 10
 
@@ -130,12 +133,13 @@ def _default_cluster_features(
 ) -> list[str]:
     """Kiválasztja a táblatípushoz illő alapértelmezett klaszterezési jellemzőket."""
     features = [value_column]
-    if table_name in INTRADAY_TABLES and "hour" in df.columns:
-        features.append("hour")
-    if "is_weekend" in df.columns:
-        features.append("is_weekend")
-    if table_name == "energy_daily" and "rolling_mean_7D" in df.columns:
-        features.append("rolling_mean_7D")
+    # Korábbi többdimenziós megoldás (az is_weekend / hour eltolta a fogyasztási sávokat):
+    # if table_name in INTRADAY_TABLES and "hour" in df.columns:
+    #     features.append("hour")
+    # if "is_weekend" in df.columns:
+    #     features.append("is_weekend")
+    # if table_name == "energy_daily" and "rolling_mean_7D" in df.columns:
+    #     features.append("rolling_mean_7D")
     return features
 
 
@@ -202,12 +206,21 @@ def cluster_consumption(
     n_clusters: int = 3,
     feature_columns: Sequence[str] | None = None,
     random_state: int = 42,
+    mark_outliers: bool = True,
+    iqr_factor: float = 1.5,
 ) -> ClusteringResult:
     """K-Means klaszterezést végez fogyasztási profilok azonosítására,
-    átlagfogyasztás szerint rendezi a klasztereket, és kiszámítja a Silhouette score-t."""
+    átlagfogyasztás szerint rendezi a klasztereket, az IQR-alapú outliereket
+    külön ('kiugró', cluster=-1) csoportként jelöli, és kiszámítja a Silhouette score-t."""
     value_column = _validate_table_name(table_name)
     if isinstance(n_clusters, bool) or not isinstance(n_clusters, int) or n_clusters < 2:
         raise ValueError("A klaszterszámnak (n_clusters) legalább 2 egész számnak kell lennie.")
+    if (
+        isinstance(iqr_factor, bool)
+        or not isinstance(iqr_factor, (int, float))
+        or float(iqr_factor) <= 0
+    ):
+        raise ValueError("Az iqr_factor értékének pozitív számnak kell lennie.")
 
     selected_features = (
         _default_cluster_features(df, table_name, value_column)
@@ -243,8 +256,31 @@ def cluster_consumption(
             f"Túl kevés különböző adatpont ({distinct_rows}) a {n_clusters} klaszter kialakításához."
         )
 
+    # IQR-alapú outlier-elkülönítés, hogy a szélsőséges pontok ne húzzák el a K-Means középpontokat.
+    outlier_mask = pd.Series(False, index=valid_df.index)
+    if mark_outliers:
+        q1 = float(valid_df[value_column].quantile(0.25))
+        q3 = float(valid_df[value_column].quantile(0.75))
+        iqr = q3 - q1
+        if iqr > 0:
+            lower_bound = q1 - float(iqr_factor) * iqr
+            upper_bound = q3 + float(iqr_factor) * iqr
+            candidate_outliers = (valid_df[value_column] < lower_bound) | (
+                valid_df[value_column] > upper_bound
+            )
+            inlier_candidate_x = valid_x.loc[~candidate_outliers]
+            if (
+                len(inlier_candidate_x) > n_clusters
+                and len(inlier_candidate_x.drop_duplicates()) >= n_clusters
+            ):
+                outlier_mask = candidate_outliers
+
+    inlier_mask = ~outlier_mask
+    inlier_x = valid_x.loc[inlier_mask]
+    inlier_values = valid_df.loc[inlier_mask, value_column]
+
     scaler = StandardScaler()
-    x_scaled = scaler.fit_transform(valid_x)
+    x_scaled = scaler.fit_transform(inlier_x)
 
     kmeans = KMeans(n_clusters=n_clusters, n_init="auto", random_state=random_state)
     raw_labels = kmeans.fit_predict(x_scaled)
@@ -257,30 +293,38 @@ def cluster_consumption(
 
     # A klaszterazonosítókat a céloszlop átlaga alapján növekvő sorrendbe rendezzük,
     # így a 0-s klaszter mindig a legalacsonyabb fogyasztást jelöli.
-    valid_df["_raw_cluster"] = raw_labels
-    ordered_raw_ids = (
-        valid_df.groupby("_raw_cluster")[value_column]
+    inlier_means = (
+        pd.DataFrame({"_raw_cluster": raw_labels, "_val": inlier_values.to_numpy()})
+        .groupby("_raw_cluster")["_val"]
         .mean()
         .sort_values(ascending=True)
-        .index.tolist()
     )
+    ordered_raw_ids = inlier_means.index.tolist()
     cluster_remap = {old_id: new_id for new_id, old_id in enumerate(ordered_raw_ids)}
-    ordered_labels = np.array([cluster_remap[label] for label in raw_labels], dtype=int)
+    ordered_inlier_labels = np.array(
+        [cluster_remap[label] for label in raw_labels], dtype=int
+    )
 
-    score = float(silhouette_score(x_scaled, ordered_labels))
+    score = float(silhouette_score(x_scaled, ordered_inlier_labels))
     label_names = CLUSTER_LABELS_BY_COUNT.get(len(ordered_raw_ids))
 
-    valid_df = valid_df.drop(columns=["_raw_cluster"])
-    valid_df["cluster"] = ordered_labels
+    full_cluster_ids = np.full(len(valid_df), OUTLIER_CLUSTER_ID, dtype=int)
+    full_cluster_ids[inlier_mask.to_numpy()] = ordered_inlier_labels
+
+    valid_df["cluster"] = full_cluster_ids
     valid_df["cluster_label"] = [
-        label_names[cid] if label_names is not None else f"klaszter_{cid + 1}"
-        for cid in ordered_labels
+        OUTLIER_CLUSTER_LABEL
+        if cid == OUTLIER_CLUSTER_ID
+        else (label_names[cid] if label_names is not None else f"klaszter_{cid + 1}")
+        for cid in full_cluster_ids
     ]
 
     cluster_summary = (
         valid_df.groupby(["cluster", "cluster_label"], as_index=False)[value_column]
         .agg(count="count", mean="mean", min="min", max="max")
-        .sort_values("cluster")
+        .assign(_is_outlier=lambda d: d["cluster"] < 0)
+        .sort_values(["_is_outlier", "cluster"])
+        .drop(columns=["_is_outlier"])
         .reset_index(drop=True)
     )
 

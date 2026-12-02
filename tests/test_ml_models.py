@@ -89,6 +89,32 @@ class TestClusterConsumption(unittest.TestCase):
             [f"klaszter_{i}" for i in range(1, 6)],
         )
 
+    def test_iqr_outlier_is_marked_separately_and_does_not_skew_clusters(self) -> None:
+        """A kiugró értéket külön 'kiugró' (cluster=-1) címkével jelöli, és nem torzítja a klasztereket."""
+        values = [1.0, 1.05, 0.95, 1.1, 2.0, 2.05, 1.95, 2.1, 3.0, 3.05, 2.95, 3.1, 12.0]
+        df = pd.DataFrame(
+            {
+                "timestamp": pd.date_range("2026-10-01", periods=len(values), freq="1D"),
+                "energy_kwh": values,
+            }
+        )
+
+        res = cluster_consumption(df, "energy_daily", n_clusters=3, mark_outliers=True)
+        self.assertEqual(res.feature_columns, ("energy_kwh",))
+        outlier_rows = res.df.loc[res.df["cluster"] == -1]
+        self.assertEqual(len(outlier_rows), 1)
+        self.assertAlmostEqual(float(outlier_rows["energy_kwh"].iloc[0]), 12.0)
+        self.assertEqual(outlier_rows["cluster_label"].iloc[0], "kiugró")
+        self.assertEqual(
+            list(res.cluster_summary["cluster_label"]),
+            ["alacsony", "átlagos", "magas", "kiugró"],
+        )
+
+        res_no_outlier = cluster_consumption(
+            df, "energy_daily", n_clusters=3, mark_outliers=False
+        )
+        self.assertNotIn(-1, set(res_no_outlier.df["cluster"]))
+
     def test_clustering_validation_errors(self) -> None:
         """Konstans adat, kevés sor, hibás klaszterszám és szöveges oszlop esetén ValueError-t dob."""
         const_df = pd.DataFrame(

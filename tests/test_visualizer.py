@@ -144,8 +144,8 @@ class TestPlotAnomaliesClustersAndForecast(unittest.TestCase):
         self.assertEqual(len(fig.data), 3)
 
     def test_clusters_plot_creates_trace_per_cluster(self) -> None:
-        """A klaszterezési ábra minden klaszterhez külön színkódolt trace-t hoz létre."""
-        values = [1.0, 1.1, 0.9, 1.05, 2.5, 2.6, 2.4, 2.55, 4.5, 4.6, 4.4, 4.55]
+        """A klaszterezési ábra minden klaszterhez (és a kiugró pontokhoz is) külön színű trace-t ad."""
+        values = [1.0, 1.05, 0.95, 1.1, 2.0, 2.05, 1.95, 2.1, 3.0, 3.05, 2.95, 3.1, 12.0]
         df = pd.DataFrame(
             {
                 "timestamp": pd.date_range("2026-10-01", periods=len(values), freq="1D"),
@@ -156,8 +156,11 @@ class TestPlotAnomaliesClustersAndForecast(unittest.TestCase):
         fig = plot_clusters(c_res)
 
         self.assertIsInstance(fig, go.Figure)
-        self.assertEqual(len(fig.data), 3)
+        self.assertEqual(len(fig.data), 4)
         self.assertIn("Silhouette", fig.layout.title.text)
+        self.assertIn("kiugró", fig.data[-1].name)
+        self.assertEqual(fig.data[-1].marker.color, "#7209b7")
+        self.assertEqual(fig.data[-1].marker.symbol, "diamond")
 
     def test_forecast_plot_combines_history_test_and_future(self) -> None:
         """Az előrejelzés grafikon együtt mutatja a valós, teszt és jövőbeli sorozatot."""
