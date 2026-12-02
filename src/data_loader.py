@@ -189,3 +189,37 @@ def load_raw_exports(
     combined.update(load_power_xls(base_dir / power_filename, loader=loader))
     combined.update(load_energy_usage_xls(base_dir / energy_filename, loader=loader))
     return combined
+
+def reload_all_exports(
+    db: Any,
+    raw_dir: str | Path = Path("data/raw"),
+    power_filename: str = "Power.xls",
+    energy_filename: str = "Energy Usage.xls",
+) -> dict[str, int]:
+    """Újraolvassa a raw_dir mappában (és YYYY-MM-DD almappáiban) található
+    .xls fájlokat, upserteli őket az adatbázisba, és visszaadja táblánként
+    a feldolgozott rekordok számát."""
+    base_dir = Path(raw_dir)
+    if not base_dir.exists():
+        return {}
+
+    power_files = sorted(base_dir.rglob(power_filename))
+    energy_files = sorted(base_dir.rglob(energy_filename))
+
+    if not power_files and not energy_files:
+        return {}
+
+    loader = ExcelLoader()
+    totals: dict[str, int] = {}
+
+    for p_path in power_files:
+        sheets = load_power_xls(p_path, loader=loader)
+        for table_name, count in db.upsert_loaded_sheets(sheets).items():
+            totals[table_name] = totals.get(table_name, 0) + count
+
+    for e_path in energy_files:
+        sheets = load_energy_usage_xls(e_path, loader=loader)
+        for table_name, count in db.upsert_loaded_sheets(sheets).items():
+            totals[table_name] = totals.get(table_name, 0) + count
+
+    return totals
